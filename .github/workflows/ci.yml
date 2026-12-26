@@ -1,0 +1,34 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test shared code
+        run: swift test --package-path GlanceCore
+      - name: Build app and widget
+        run: >
+          xcodebuild build -project GlanceETA.xcodeproj -scheme GlanceETA
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Launch in the simulator
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/GlanceETA.app
+          xcrun simctl launch "$device" com.vinceints.glanceeta
+          sleep 10
+          xcrun simctl spawn "$device" launchctl list | grep com.vinceints.glanceeta
+          xcrun simctl io "$device" screenshot launch.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launch-screenshot
+          path: launch.png
