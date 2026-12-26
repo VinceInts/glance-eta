@@ -7,28 +7,49 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift test --package-path GlanceCore
+
+  app:
     runs-on: macos-15
     timeout-minutes: 30
+    env:
+      BUNDLE_ID: com.vinceints.glanceeta
     steps:
-      - uses: actions/checkout@v4
-      - name: Test shared code
-        run: swift test --package-path GlanceCore
+      - uses: actions/checkout@v5
+      - name: Start booting a simulator
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone 1[67] Pro$"))][0].udid')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
       - name: Build app and widget
         run: >
           xcodebuild build -project GlanceETA.xcodeproj -scheme GlanceETA
-          -destination 'generic/platform=iOS Simulator'
+          -destination "id=$DEVICE"
           -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
-      - name: Launch in the simulator
+      - name: Run a demo trip
         run: |
-          device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/GlanceETA.app
-          xcrun simctl launch "$device" com.vinceints.glanceeta
-          sleep 10
-          xcrun simctl spawn "$device" launchctl list | grep com.vinceints.glanceeta
-          xcrun simctl io "$device" screenshot launch.png
-      - uses: actions/upload-artifact@v4
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" build/Build/Products/Debug-iphonesimulator/GlanceETA.app
+          xcrun simctl privacy "$DEVICE" grant location "$BUNDLE_ID"
+          xcrun simctl location "$DEVICE" set 37.7749,-122.4194
+          mkdir shots
+          xcrun simctl launch "$DEVICE" "$BUNDLE_ID"
+          sleep 5
+          xcrun simctl io "$DEVICE" screenshot shots/1-places.png
+          xcrun simctl launch --terminate-running-process "$DEVICE" "$BUNDLE_ID" -demoTrip YES
+          sleep 20
+          xcrun simctl io "$DEVICE" screenshot shots/2-trip.png
+          xcrun simctl launch "$DEVICE" com.apple.Preferences
+          sleep 5
+          xcrun simctl io "$DEVICE" screenshot shots/3-dynamic-island.png
+          xcrun simctl spawn "$DEVICE" launchctl list | grep "$BUNDLE_ID"
+      - uses: actions/upload-artifact@v5
+        if: always()
         with:
-          name: launch-screenshot
-          path: launch.png
+          name: screenshots
+          path: shots
