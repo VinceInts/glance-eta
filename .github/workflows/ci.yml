@@ -48,6 +48,13 @@ jobs:
           sleep 5
           xcrun simctl io "$DEVICE" screenshot shots/3-dynamic-island.png
           xcrun simctl spawn "$DEVICE" launchctl list | grep "$BUNDLE_ID"
+      - name: Check what the screenshots show
+        run: |
+          status=0
+          swift scripts/expect-text.swift shots/1-places.png 'Where are you headed' || status=1
+          swift scripts/expect-text.swift shots/2-trip.png '[0-9]+ min.*Leave by' || status=1
+          swift scripts/expect-text.swift shots/3-dynamic-island.png '[0-9]+ min' || status=1
+          exit $status
       - uses: actions/upload-artifact@v5
         if: always()
         with:
